@@ -401,10 +401,9 @@
     position: absolute; inset: 0; z-index: 1;
     width: 100%; height: 100%; pointer-events: none;
   }
-  /* The name drifts up and fades as the hero leaves the screen. --p is set by the Thought Field script. */
   .hero .hero-content {
     transform: translateY(calc(var(--p, 0) * -70px));
-    opacity: calc(1 - var(--p, 0) * 1.5);
+    opacity: calc(1 - var(--p, 0) * 0.15);
   }
 
   /* ---------- Scroll motion: The Fan (Performances) ---------- */
