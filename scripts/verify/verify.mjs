@@ -5,7 +5,6 @@
 // EVIDENCE_DIR   Where screenshots and results.json are written.
 // CHROME         Optional path to a Chrome or Chromium binary.
 //
-// There are 42 checks. A missing check fails the run, so none can be dropped quietly.
 // On a computer with Google Chrome installed, that Chrome is used.
 // In GitHub Actions (CI=true) the Chromium installed by the workflow is used.
 import { chromium } from 'playwright';
@@ -42,8 +41,6 @@ const HERO_SCREENS = [
   { width: 1440, height: 900 },
 ];
 
-// Painted strength of the name and the Book a show button while the hero scrolls.
-// Ancestor opacity counts, because the fade sits on the hero block, not on the words.
 async function heroStrength(page) {
   await page.evaluate(() => new Promise((resolve) => {
     const el = document.querySelector('.hero-content');
