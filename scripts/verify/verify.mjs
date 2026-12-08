@@ -5,13 +5,13 @@
 // EVIDENCE_DIR   Where screenshots and results.json are written.
 // CHROME         Optional path to a Chrome or Chromium binary.
 //
-// There are 41 checks. A missing check fails the run, so none can be dropped quietly.
+// There are 42 checks. A missing check fails the run, so none can be dropped quietly.
 // On a computer with Google Chrome installed, that Chrome is used.
 // In GitHub Actions (CI=true) the Chromium installed by the workflow is used.
 import { chromium } from 'playwright';
 import fs from 'fs';
 
-const EXPECTED_CHECKS = 41;
+const EXPECTED_CHECKS = 42;
 const BASE = process.env.SITE_URL || 'https://farhadbaloch.com/';
 const EV = process.env.EVIDENCE_DIR || './evidence';
 const LIVE_HOSTS = new Set(['farhadbaloch.com', 'www.farhadbaloch.com']);
@@ -35,6 +35,68 @@ const PHONE_BUTTONS = [
   '.btn-primary', '.btn-outline', '.nav-mobile-contact',
   '.contact-form button', '.newsletter-form button',
 ];
+
+const HERO_SCREENS = [
+  { width: 375, height: 812 },
+  { width: 414, height: 896 },
+  { width: 1440, height: 900 },
+];
+
+// Painted strength of the name and the Book a show button while the hero scrolls.
+// Ancestor opacity counts, because the fade sits on the hero block, not on the words.
+async function heroStrength(page) {
+  await page.evaluate(() => new Promise((resolve) => {
+    const el = document.querySelector('.hero-content');
+    const running = el ? el.getAnimations().filter((anim) => anim.playState !== 'finished') : [];
+    if (!running.length) {
+      setTimeout(resolve, 1500);
+      return;
+    }
+    Promise.all(running.map((anim) => anim.finished.then(() => {}))).then(resolve);
+  }));
+  const hero = await page.evaluate(() => {
+    const el = document.querySelector('.hero');
+    return { top: el.offsetTop, height: el.offsetHeight };
+  });
+  const rows = [];
+  for (const frac of [0, 0.3, 0.6]) {
+    const y = frac === 0 ? 0 : hero.top + hero.height * frac;
+    await page.evaluate((scrollY) => window.scrollTo(0, scrollY), y);
+    let opacity = '';
+    let steady = 0;
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline && steady < 240) {
+      const next = await page.evaluate(() => getComputedStyle(document.querySelector('.hero-content')).opacity);
+      steady = next === opacity ? steady + 80 : 0;
+      opacity = next;
+      await page.waitForTimeout(80);
+    }
+    rows.push(await page.evaluate((frac) => {
+      const painted = (el) => {
+        let value = 1;
+        for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+          const part = parseFloat(getComputedStyle(node).opacity);
+          if (!Number.isNaN(part)) value *= part;
+        }
+        return value;
+      };
+      const onScreen = (el) => {
+        const box = el.getBoundingClientRect();
+        return box.width > 0 && box.bottom > 0 && box.top < window.innerHeight;
+      };
+      const name = document.querySelector('.hero h1');
+      const book = document.querySelector('.hero .btn-primary');
+      return {
+        frac,
+        name: painted(name),
+        book: painted(book),
+        nameOn: onScreen(name),
+        bookOn: onScreen(book),
+      };
+    }, frac));
+  }
+  return rows;
+}
 
 async function alignmentReport(page, expected) {
   return page.evaluate(({ sels, expected }) => {
@@ -438,6 +500,50 @@ try {
   rec('Mobile Contact tap scrolls to contact section', Math.abs(formTop) < 200, `contact top=${Math.round(formTop)}`);
   await m.screenshot({ path: `${EV}/mobile-after-contact-tap.png` });
   await m.screenshot({ path: `${EV}/mobile-full.png`, fullPage: true });
+
+  {
+    const problems = [];
+    const floorFor = (frac) => (frac === 0 ? 0.98 : 0.85);
+    const note = (label, row) => {
+      const bits = [];
+      if (row.frac <= 0.3 && (!row.nameOn || !row.bookOn)) {
+        bits.push(`${label} @${row.frac}: name or Book a show has left the screen`);
+      }
+      if ((row.nameOn || row.frac <= 0.3) && row.name < floorFor(row.frac)) {
+        bits.push(`${label} @${row.frac}: name ${row.name.toFixed(2)}`);
+      }
+      if ((row.bookOn || row.frac <= 0.3) && row.book < floorFor(row.frac)) {
+        bits.push(`${label} @${row.frac}: Book a show ${row.book.toFixed(2)}`);
+      }
+      return bits;
+    };
+    for (const vp of HERO_SCREENS) {
+      const page = await browser.newPage({ viewport: vp });
+      await page.goto(BASE, { waitUntil: 'networkidle' });
+      const rows = await heroStrength(page);
+      rows.forEach((row) => problems.push(...note(`${vp.width}x${vp.height}`, row)));
+      await page.close();
+    }
+    const quiet = await browser.newPage({
+      viewport: { width: 375, height: 812 },
+      reducedMotion: 'reduce',
+    });
+    await quiet.goto(BASE, { waitUntil: 'networkidle' });
+    const quietRows = await heroStrength(quiet);
+    const canvasHidden = await quiet.evaluate(() => getComputedStyle(document.querySelector('.mg-field')).display === 'none');
+    if (!canvasHidden) problems.push('reduced motion still shows the star canvas');
+    quietRows.forEach((row) => {
+      if (row.name < 0.98 || row.book < 0.98) {
+        problems.push(`reduced motion @${row.frac}: name ${row.name.toFixed(2)}, Book a show ${row.book.toFixed(2)}`);
+      }
+    });
+    await quiet.close();
+    rec(
+      'Hero name and Book a show stay readable while they are on screen',
+      problems.length === 0,
+      problems.join('; ') || '375, 414, and 1440 at the top, 30%, and 60% of the hero',
+    );
+  }
 } catch (e) {
   rec('Script error', false, String(e));
 } finally {
