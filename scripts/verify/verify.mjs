@@ -10,7 +10,7 @@
 import { chromium } from 'playwright';
 import fs from 'fs';
 
-const EXPECTED_CHECKS = 53;
+const EXPECTED_CHECKS = 54;
 const BASE = process.env.SITE_URL || 'https://farhadbaloch.com/';
 const BASE_ORIGIN = new URL(BASE).origin;
 const EV = process.env.EVIDENCE_DIR || './evidence';
@@ -314,6 +314,54 @@ try {
   rec('Favicon link in <head>', await d.locator('link[rel="icon"][href*="favicon.svg"]').count() > 0);
   const mark = d.locator('nav .nav-mark svg');
   rec('Tilted FB card logo visible top left', await mark.isVisible() && await mark.locator('circle[fill="#9b3535"]').count() > 0);
+  {
+    const logoParity = await d.evaluate((faviconMarkup) => {
+      const parseMark = (svg) => {
+        if (!svg) return null;
+        const cardGroup = [...svg.querySelectorAll('g')].find((g) => (g.getAttribute('transform') || '').includes('rotate('));
+        if (!cardGroup) return null;
+        const shapes = [...cardGroup.children].map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          attrs: [...el.attributes]
+            .map((a) => [a.name, a.value.trim().replace(/\s+/g, ' ')])
+            .sort(([a], [b]) => a.localeCompare(b)),
+        }));
+        return {
+          transform: (cardGroup.getAttribute('transform') || '').trim().replace(/\s+/g, ' '),
+          shapes,
+        };
+      };
+      const favDoc = new DOMParser().parseFromString(faviconMarkup, 'image/svg+xml');
+      if (favDoc.querySelector('parsererror')) return { ok: false, detail: 'favicon.svg failed to parse as XML' };
+      const favSvg = favDoc.documentElement;
+      const navSvg = document.querySelector('nav .nav-mark svg');
+      const bgRect = [...favSvg.children].find((el) => el.tagName.toLowerCase() === 'rect');
+      const bgFill = (bgRect?.getAttribute('fill') || '').trim().toLowerCase();
+      const bgRx = parseFloat(bgRect?.getAttribute('rx') || '0');
+      const hasDarkRoundedBg = !!bgRect && bgFill === '#0a0a09' && bgRx > 0;
+      const favMark = parseMark(favSvg);
+      const navMark = parseMark(navSvg);
+      const marksMatch = !!favMark && !!navMark && JSON.stringify(favMark) === JSON.stringify(navMark);
+      const issues = [];
+      if (!hasDarkRoundedBg) {
+        issues.push(`favicon.svg missing dark #0a0a09 rounded-square background <rect> (found fill=${bgFill || 'none'}, rx=${bgRx})`);
+      }
+      if (!marksMatch) {
+        issues.push('nav .nav-mark svg mark does not match favicon.svg');
+      }
+      return {
+        ok: issues.length === 0,
+        detail: issues.length
+          ? `${issues.join('; ')} (keep nav .nav-mark svg in index.html aligned with favicon.svg and keep the dark rounded background rect in favicon.svg for light tabs)`
+          : `marks match (${navMark.shapes.length} elements), favicon bg=#0a0a09 rx=${bgRx}`,
+      };
+    }, fav);
+    rec(
+      'Header logo mark matches favicon.svg (with dark rounded tab background on favicon)',
+      logoParity.ok,
+      logoParity.detail,
+    );
+  }
   {
     const contactBtn = await checkNavContact(d);
     rec(
