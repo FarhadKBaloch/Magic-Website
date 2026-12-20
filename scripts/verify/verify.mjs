@@ -10,7 +10,7 @@
 import { chromium } from 'playwright';
 import fs from 'fs';
 
-const EXPECTED_CHECKS = 43;
+const EXPECTED_CHECKS = 45;
 const BASE = process.env.SITE_URL || 'https://farhadbaloch.com/';
 const EV = process.env.EVIDENCE_DIR || './evidence';
 const LIVE_HOSTS = new Set(['farhadbaloch.com', 'www.farhadbaloch.com']);
@@ -362,7 +362,6 @@ try {
   }
 
   // SEO checks
-  const warn = (name, ok, detail = '') => console.log(`${ok ? 'OK  ' : 'WARN'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
   const meta = async (sel) => d.$$eval(sel, els => els.map(e => e.getAttribute('content')));
   const can = await d.$$eval('link[rel="canonical"]', els => els.map(e => e.getAttribute('href')));
   rec('SEO: exactly one canonical -> https://farhadbaloch.com/', can.length === 1 && can[0] === 'https://farhadbaloch.com/', `found ${JSON.stringify(can)}`);
@@ -430,9 +429,31 @@ try {
   rec('SEO: sitemap.xml 200, valid XML, lists https://farhadbaloch.com/', sm.status === 200 && smOk, `status ${sm.status}`);
   const allMeta = (await d.$$eval('meta[content]', els => els.map(e => e.getAttribute('content')))).join(' ') + ' ' + lds.join(' ');
   rec('SEO: no em dash in meta content or JSON-LD', !allMeta.includes('\u2014'));
+  const MAX_TITLE_LEN = 60;
+  const MAX_DESC_LEN = 160;
   const desc = (await meta('meta[name="description"]'))[0] || '';
-  warn('SEO: title is 60 characters or less', title.length <= 60, `${title.length} chars`);
-  warn('SEO: meta description is 160 characters or less', desc.length > 0 && desc.length <= 160, `${desc.length} chars`);
+  const titleOk = title.trim().length > 0 && title.length <= MAX_TITLE_LEN;
+  const titleOver = title.length - MAX_TITLE_LEN;
+  rec(
+    `SEO: title is ${MAX_TITLE_LEN} characters or less`,
+    titleOk,
+    titleOk
+      ? `${title.length}/${MAX_TITLE_LEN} chars`
+      : title.trim().length === 0
+        ? `empty (limit 1-${MAX_TITLE_LEN}); add a non-empty <title> in index.html`
+        : `${title.length} chars (limit ${MAX_TITLE_LEN}); shorten <title> in index.html by at least ${titleOver} ${titleOver === 1 ? 'char' : 'chars'} to ${MAX_TITLE_LEN} or fewer`,
+  );
+  const descOk = desc.trim().length > 0 && desc.length <= MAX_DESC_LEN;
+  const descOver = desc.length - MAX_DESC_LEN;
+  rec(
+    `SEO: meta description is ${MAX_DESC_LEN} characters or less`,
+    descOk,
+    descOk
+      ? `${desc.length}/${MAX_DESC_LEN} chars`
+      : desc.trim().length === 0
+        ? `missing or empty (limit 1-${MAX_DESC_LEN}); add a non-empty <meta name="description"> in index.html`
+        : `${desc.length} chars (limit ${MAX_DESC_LEN}); shorten <meta name="description"> in index.html by at least ${descOver} ${descOver === 1 ? 'char' : 'chars'} to ${MAX_DESC_LEN} or fewer`,
+  );
   await d.locator('#contact').scrollIntoViewIfNeeded();
   await d.screenshot({ path: `${EV}/desktop-contact.png` });
   await d.screenshot({ path: `${EV}/desktop-full.png`, fullPage: true });
