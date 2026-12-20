@@ -108,16 +108,15 @@
   }
   .nav-mark { display: block; line-height: 0; flex-shrink: 0; text-decoration: none; }
   .nav-mark svg { display: block; height: 36px; width: calc(36px * 651.24 / 834.23); }
-  /* Same Contact button on desktop and phone. The class name is what the site check looks for. */
-  .nav-mobile-contact {
+  .nav-contact {
     display: inline-block; padding: 10px 16px; background: var(--red); color: var(--white);
     font-size: 12px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase;
     text-decoration: none; line-height: 1; border-radius: 0; flex-shrink: 0;
     margin-left: auto; transition: background 0.3s;
   }
-  .nav-mobile-contact:hover,
-  .nav-mobile-contact:focus-visible { background: var(--red-light); }
-  .nav-mobile-contact:focus-visible { outline: 2px solid var(--fde-light); outline-offset: 3px; }
+  .nav-contact:hover,
+  .nav-contact:focus-visible { background: var(--red-light); }
+  .nav-contact:focus-visible { outline: 2px solid var(--fde-light); outline-offset: 3px; }
 
   .hero {
     position: relative; height: 100vh; min-height: 700px;
@@ -421,7 +420,7 @@
     .section-label { font-size: 13px; }
     .btn-primary,
     .btn-outline,
-    .nav-mobile-contact,
+    .nav-contact,
     .contact-form button,
     .newsletter-form button { font-size: 14px; }
     .intro,
@@ -521,7 +520,7 @@
   <!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
   <a href="#testimonials" class="is-placeholder">Testimonials</a>
   -->
-  <a href="#contact" class="nav-mobile-contact">Contact</a>
+  <a href="#contact" class="nav-contact">Contact</a>
 </nav>
 
 <section class="hero" id="hero">
