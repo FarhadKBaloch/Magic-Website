@@ -10,7 +10,7 @@
 import { chromium } from 'playwright';
 import fs from 'fs';
 
-const EXPECTED_CHECKS = 45;
+const EXPECTED_CHECKS = 51;
 const BASE = process.env.SITE_URL || 'https://farhadbaloch.com/';
 const EV = process.env.EVIDENCE_DIR || './evidence';
 const LIVE_HOSTS = new Set(['farhadbaloch.com', 'www.farhadbaloch.com']);
@@ -31,9 +31,39 @@ const TEXT_SECTIONS = [
   '.newsletter', '.newsletter .section-heading', '.newsletter p',
 ];
 const PHONE_BUTTONS = [
-  '.btn-primary', '.btn-outline', '.nav-mobile-contact',
+  '.btn-primary', '.btn-outline', '.nav-contact',
   '.contact-form button', '.newsletter-form button',
 ];
+
+async function checkNavContact(page) {
+  return page.evaluate(() => {
+    const btn = document.querySelector('nav a.nav-contact');
+    if (!btn) {
+      return { present: false, visible: false, bg: null, href: null, targetHasForm: false };
+    }
+    const box = btn.getBoundingClientRect();
+    const style = getComputedStyle(btn);
+    const visible = style.display !== 'none'
+      && style.visibility !== 'hidden'
+      && parseFloat(style.opacity) > 0
+      && box.width > 0
+      && box.height > 0;
+    const href = btn.getAttribute('href');
+    const targetHasForm = !!(href && href.startsWith('#') && document.querySelector(`${href} form.contact-form`));
+    return { present: true, visible, bg: style.backgroundColor, href, targetHasForm };
+  });
+}
+
+function formatNavContactDetail(info) {
+  if (!info.present) return 'missing nav a.nav-contact (keep the red Contact button in <nav> in index.html)';
+  const issues = [];
+  if (!info.visible) issues.push('not visible');
+  if (info.bg !== 'rgb(155, 53, 53)') issues.push(`bg=${info.bg} (expected rgb(155, 53, 53))`);
+  if (!info.targetHasForm) issues.push(`href=${info.href} does not target a section with form.contact-form`);
+  return issues.length
+    ? `${issues.join('; ')} (keep nav a.nav-contact visible, #9b3535, linking to #contact in index.html)`
+    : `bg=${info.bg}, href=${info.href}`;
+}
 
 const HERO_SCREENS = [
   { width: 375, height: 812 },
@@ -198,6 +228,38 @@ try {
   rec('Favicon link in <head>', await d.locator('link[rel="icon"][href*="favicon.svg"]').count() > 0);
   const mark = d.locator('nav .nav-mark svg');
   rec('Tilted FB card logo visible top left', await mark.isVisible() && await mark.locator('circle[fill="#9b3535"]').count() > 0);
+  {
+    const contactBtn = await checkNavContact(d);
+    rec(
+      'Desktop red Contact button visible, #9b3535, links to form',
+      contactBtn.present && contactBtn.visible && contactBtn.bg === 'rgb(155, 53, 53)' && contactBtn.targetHasForm,
+      formatNavContactDetail(contactBtn),
+    );
+  }
+  {
+    const navState = await d.evaluate(() => {
+      const navLinks = document.querySelectorAll('.nav-links').length;
+      const extraLinks = [...document.querySelectorAll('nav a')]
+        .filter((a) => !a.matches('.nav-mark, .nav-contact'))
+        .filter((a) => {
+          const style = getComputedStyle(a);
+          const box = a.getBoundingClientRect();
+          return style.display !== 'none' && style.visibility !== 'hidden' && box.width > 0 && box.height > 0;
+        })
+        .map((a) => a.textContent.trim() || a.getAttribute('href') || a.className);
+      return { navLinks, extraLinks };
+    });
+    const headerIssues = [];
+    if (navState.navLinks > 0) headerIssues.push(`${navState.navLinks} .nav-links element(s)`);
+    if (navState.extraLinks.length > 0) headerIssues.push(`extra visible nav link(s): ${navState.extraLinks.join(', ')}`);
+    rec(
+      'Header has no .nav-links menu (only logo and red Contact button)',
+      headerIssues.length === 0,
+      headerIssues.length
+        ? `${headerIssues.join('; ')} (remove .nav-links and extra links from <nav> in index.html)`
+        : '0 .nav-links, 0 extra visible links',
+    );
+  }
   await d.screenshot({ path: `${EV}/desktop-top.png` });
   const pos = await d.$eval('#nav', e => getComputedStyle(e).position);
   await d.mouse.wheel(0, 1500);
@@ -211,6 +273,62 @@ try {
   rec('Contact shows farhadkbaloch@gmail.com', contactText.includes('farhadkbaloch@gmail.com'));
   const act = await d.$eval('#contact form.contact-form', f => [f.getAttribute('action'), f.method]);
   rec('Contact form posts to FormSubmit for farhadkbaloch@gmail.com (not submitted)', act[0] === 'https://formsubmit.co/farhadkbaloch@gmail.com' && act[1] === 'post', act.join(' '));
+  {
+    const company = await d.evaluate(() => {
+      const el = document.querySelector('#contact form.contact-form input[name="Company"]');
+      if (!el) return null;
+      return {
+        required: el.required || el.hasAttribute('required'),
+        ariaRequired: el.getAttribute('aria-required'),
+        placeholder: el.getAttribute('placeholder') || '',
+      };
+    });
+    const companyOk = !!company
+      && !company.required
+      && company.ariaRequired !== 'true'
+      && !company.placeholder.includes('*');
+    rec(
+      'Booking form Company field is optional',
+      companyOk,
+      !company
+        ? 'missing input[name="Company"] in #contact form.contact-form (restore optional Company input in index.html)'
+        : companyOk
+          ? `required=false, placeholder=${JSON.stringify(company.placeholder)}`
+          : `required=${company.required}, aria-required=${company.ariaRequired}, placeholder=${JSON.stringify(company.placeholder)} (remove required and "*" from input[name="Company"] in index.html)`,
+    );
+  }
+  {
+    const news = await d.evaluate(() => {
+      const form = document.querySelector('form.newsletter-form');
+      if (!form) return null;
+      return {
+        action: form.getAttribute('action'),
+        method: form.method,
+        hasEmail: !!form.querySelector('input[type="email"][name="email"][required]'),
+        hasSubmit: !!form.querySelector('button[type="submit"]'),
+      };
+    });
+    const newsIssues = [];
+    if (!news) {
+      newsIssues.push('missing form.newsletter-form');
+    } else {
+      if (news.action !== 'https://formsubmit.co/farhadkbaloch@gmail.com') {
+        newsIssues.push(`action=${news.action}`);
+      }
+      if (news.method !== 'post') {
+        newsIssues.push(`method=${news.method}`);
+      }
+      if (!news.hasEmail) newsIssues.push('missing required input[type="email"][name="email"]');
+      if (!news.hasSubmit) newsIssues.push('missing button[type="submit"]');
+    }
+    rec(
+      'Newsletter form posts to FormSubmit for farhadkbaloch@gmail.com (not submitted)',
+      newsIssues.length === 0,
+      newsIssues.length
+        ? `${newsIssues.join('; ')} (set form.newsletter-form action="https://formsubmit.co/farhadkbaloch@gmail.com" method="POST" in index.html)`
+        : `${news.action} ${news.method}`,
+    );
+  }
   {
     const ref = await d.$eval('input[name="Referral"]', (el) => ({
       name: el.getAttribute('name'),
@@ -429,6 +547,28 @@ try {
   rec('SEO: sitemap.xml 200, valid XML, lists https://farhadbaloch.com/', sm.status === 200 && smOk, `status ${sm.status}`);
   const allMeta = (await d.$$eval('meta[content]', els => els.map(e => e.getAttribute('content')))).join(' ') + ' ' + lds.join(' ');
   rec('SEO: no em dash in meta content or JSON-LD', !allMeta.includes('\u2014'));
+  {
+    const alts = await d.$$eval('img[alt]', (els) => els.map((el) => el.getAttribute('alt') || ''));
+    const sources = [
+      ['visible text', vis],
+      ['title', title],
+      ['img alt', alts.join(' ')],
+      ['meta/JSON-LD', allMeta],
+    ];
+    const hits = [];
+    for (const [label, text] of sources) {
+      for (const match of text.matchAll(/.{0,25}magician.{0,25}/gi)) {
+        hits.push(`${label}: "${match[0].replace(/\s+/g, ' ').trim()}"`);
+      }
+    }
+    rec(
+      'No "magician" in visible text, alt text, meta tags, or JSON-LD',
+      hits.length === 0,
+      hits.length
+        ? `${hits.slice(0, 3).join('; ')} (remove "magician" from visible copy, alt text, meta tags, and JSON-LD in index.html)`
+        : '',
+    );
+  }
   const MAX_TITLE_LEN = 60;
   const MAX_DESC_LEN = 160;
   const desc = (await meta('meta[name="description"]'))[0] || '';
@@ -461,11 +601,13 @@ try {
   // Mobile
   const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await m.goto(BASE, { waitUntil: 'networkidle' });
-  const btn = m.locator('a.nav-mobile-contact');
-  const bg = await btn.evaluate(e => getComputedStyle(e).backgroundColor);
-  const href = await btn.getAttribute('href');
-  const targetHasForm = await m.locator(`${href} form.contact-form`).count() > 0;
-  rec('Mobile red Contact button visible, #9b3535, links to form', await btn.isVisible() && bg === 'rgb(155, 53, 53)' && targetHasForm, `bg=${bg}, href=${href}`);
+  const btn = m.locator('nav a.nav-contact');
+  const mobileContactBtn = await checkNavContact(m);
+  rec(
+    'Mobile red Contact button visible, #9b3535, links to form',
+    mobileContactBtn.present && mobileContactBtn.visible && mobileContactBtn.bg === 'rgb(155, 53, 53)' && mobileContactBtn.targetHasForm,
+    formatNavContactDetail(mobileContactBtn),
+  );
   rec('Mobile logo visible', await m.locator('nav .nav-mark svg').isVisible());
   await m.screenshot({ path: `${EV}/mobile-top.png` });
 
@@ -560,10 +702,14 @@ try {
     rec('Phone footer stays centered', layout.footerAlign === 'center', `text-align=${layout.footerAlign}`);
   }
 
-  await btn.click();
-  await m.waitForTimeout(1200);
-  const formTop = await m.$eval('#contact', e => e.getBoundingClientRect().top);
-  rec('Mobile Contact tap scrolls to contact section', Math.abs(formTop) < 200, `contact top=${Math.round(formTop)}`);
+  if (mobileContactBtn.present && mobileContactBtn.visible) {
+    await btn.click();
+    await m.waitForTimeout(1200);
+    const formTop = await m.$eval('#contact', e => e.getBoundingClientRect().top);
+    rec('Mobile Contact tap scrolls to contact section', Math.abs(formTop) < 200, `contact top=${Math.round(formTop)}`);
+  } else {
+    rec('Mobile Contact tap scrolls to contact section', false, 'nav a.nav-contact missing or hidden');
+  }
   await m.screenshot({ path: `${EV}/mobile-after-contact-tap.png` });
   await m.screenshot({ path: `${EV}/mobile-full.png`, fullPage: true });
 
@@ -608,6 +754,126 @@ try {
       'Hero name and Book a show stay readable while they are on screen',
       problems.length === 0,
       problems.join('; ') || '375, 414, and 1440 at the top, 30%, and 60% of the hero',
+    );
+  }
+
+  {
+    const starIssues = [];
+    const summaries = [];
+    for (const vp of HERO_SCREENS.filter((s) => s.width <= 900)) {
+      const page = await browser.newPage({ viewport: vp });
+      await page.addInitScript(() => {
+        const parseAlpha = (style) => {
+          const match = String(style).match(/rgba?\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/);
+          return match ? parseFloat(match[1]) : 1;
+        };
+        window.__mgStats = {
+          firstDrawAt: null,
+          lastDrawAt: null,
+          frames: 0,
+          strokes: 0,
+          fills: 0,
+          maxFillAlpha: 0,
+        };
+        const origClear = CanvasRenderingContext2D.prototype.clearRect;
+        const origStroke = CanvasRenderingContext2D.prototype.stroke;
+        const origFill = CanvasRenderingContext2D.prototype.fill;
+        CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+          if (this.canvas && this.canvas.classList.contains('mg-field')) {
+            const now = performance.now();
+            if (window.__mgStats.firstDrawAt === null) window.__mgStats.firstDrawAt = now;
+            window.__mgStats.lastDrawAt = now;
+            window.__mgStats.frames += 1;
+            window.__mgStats.strokes = 0;
+            window.__mgStats.fills = 0;
+            window.__mgStats.maxFillAlpha = 0;
+          }
+          return origClear.apply(this, args);
+        };
+        CanvasRenderingContext2D.prototype.stroke = function (...args) {
+          if (this.canvas && this.canvas.classList.contains('mg-field')) {
+            window.__mgStats.strokes += 1;
+          }
+          return origStroke.apply(this, args);
+        };
+        CanvasRenderingContext2D.prototype.fill = function (...args) {
+          if (this.canvas && this.canvas.classList.contains('mg-field')) {
+            window.__mgStats.fills += 1;
+            window.__mgStats.maxFillAlpha = Math.max(window.__mgStats.maxFillAlpha, parseAlpha(this.fillStyle));
+          }
+          return origFill.apply(this, args);
+        };
+      });
+      await page.goto(BASE, { waitUntil: 'networkidle' });
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const ready = await page.evaluate(() => {
+          const s = window.__mgStats;
+          return s && s.firstDrawAt !== null && s.lastDrawAt !== null && (s.lastDrawAt - s.firstDrawAt) >= 1900;
+        });
+        if (ready) break;
+        await page.waitForTimeout(100);
+      }
+      const info = await page.evaluate(() => {
+        const canvas = document.querySelector('.mg-field');
+        if (!canvas) return null;
+        const style = getComputedStyle(canvas);
+        const ctx = canvas.getContext('2d');
+        let nonZeroPixels = 0;
+        if (ctx && canvas.width > 0 && canvas.height > 0) {
+          const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          for (let i = 3; i < data.length; i += 4) {
+            if (data[i] > 0) nonZeroPixels += 1;
+          }
+        }
+        return {
+          display: style.display,
+          visibility: style.visibility,
+          opacity: style.opacity,
+          width: canvas.width,
+          height: canvas.height,
+          nonZeroPixels,
+          stats: window.__mgStats,
+        };
+      });
+      const tag = `${vp.width}x${vp.height}`;
+      if (!info) {
+        starIssues.push(`${tag}: missing .mg-field canvas in index.html`);
+      } else {
+        const vpIssues = [];
+        if (info.display === 'none' || info.visibility === 'hidden') {
+          vpIssues.push(`hidden (display=${info.display}, visibility=${info.visibility})`);
+        }
+        if (parseFloat(info.opacity) !== 1) {
+          vpIssues.push(`opacity=${info.opacity} (expected 1; keep .mg-field at full opacity on small screens in index.html)`);
+        }
+        if (info.width < 300 || info.height < 600) {
+          vpIssues.push(`canvas ${info.width}x${info.height} too small`);
+        }
+        if (info.nonZeroPixels <= 100) {
+          vpIssues.push(`only ${info.nonZeroPixels} painted pixels`);
+        }
+        if (info.stats.fills < 16) {
+          vpIssues.push(`only ${info.stats.fills} stars drawn (expected >=16)`);
+        }
+        if (info.stats.strokes < 1) {
+          vpIssues.push('0 constellation lines drawn');
+        }
+        if (info.stats.maxFillAlpha <= 0.5) {
+          vpIssues.push(`max star alpha ${info.stats.maxFillAlpha.toFixed(2)} <= 0.5 (paint small-screen stars at desktop strength in index.html)`);
+        }
+        if (vpIssues.length) {
+          starIssues.push(`${tag}: ${vpIssues.join(', ')}`);
+        } else {
+          summaries.push(`${tag}: opacity=1, ${info.stats.fills} stars, ${info.stats.strokes} lines, ${info.nonZeroPixels}px`);
+        }
+      }
+      await page.close();
+    }
+    rec(
+      'Small-screen hero stars render at full opacity (375px and 414px)',
+      starIssues.length === 0,
+      starIssues.length ? starIssues.join('; ') : summaries.join('; '),
     );
   }
 } catch (e) {
