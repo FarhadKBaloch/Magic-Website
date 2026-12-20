@@ -83,8 +83,6 @@
   }
 
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-  /* Hide unfinished blocks. Remove class="is-placeholder" from the markup to show one again. */
-  .is-placeholder { display: none !important; }
   html { scroll-behavior: smooth; }
   body {
     font-family: var(--sans);
@@ -104,7 +102,7 @@
   .nav-logo {
     font-family: var(--serif); font-size: 22px; font-weight: 400;
     color: var(--white); text-decoration: none; letter-spacing: 1px;
-    display: none; /* Hidden on every screen size. Remove this line to show the brand again. */
+    display: none;
   }
   .nav-mark { display: block; line-height: 0; flex-shrink: 0; text-decoration: none; }
   .nav-mark svg { display: block; height: 36px; width: calc(36px * 651.24 / 834.23); }
@@ -394,8 +392,6 @@
   html.js .reveal { opacity: 0; transform: translateY(40px); transition: opacity 0.8s ease-out, transform 0.8s ease-out; }
   html.js .reveal.visible { opacity: 1; transform: translateY(0); }
 
-  /* ---------- Scroll motion: Thought Field (hero) ---------- */
-  /* Gold motes behind the hero that gather into a halo around the name as the visitor scrolls. */
   .mg-field {
     position: absolute; inset: 0; z-index: 1;
     width: 100%; height: 100%; pointer-events: none;
@@ -405,18 +401,16 @@
     opacity: calc(1 - var(--p, 0) * 0.15);
   }
 
-  /* ---------- Scroll motion: The Fan (Performances) ---------- */
-  /* A deck spreads into a fan, then the centre card lifts and turns over. --p is set by the scroll driver. */
   .mg-fan {
     --p: 1;
-    --a: clamp(0, var(--p) / .55, 1);            /* spread */
-    --b: clamp(0, (var(--p) - .5) / .18, 1);     /* chosen card lifts */
-    --c: clamp(0, (var(--p) - .62) / .34, 1);    /* chosen card turns */
-    --step: 8.5deg;                              /* angle between cards */
+    --spread: clamp(0, var(--p) / .55, 1);
+    --lift: clamp(0, (var(--p) - .5) / .18, 1);
+    --turn: clamp(0, (var(--p) - .62) / .34, 1);
+    --card-angle: 8.5deg;
     position: relative; height: 216px; max-width: 360px; margin: 0 auto 40px;
   }
   @media (max-width: 480px) {
-    .mg-fan { --step: 6.4deg; }
+    .mg-fan { --card-angle: 6.4deg; }
     .section-label { font-size: 13px; }
     .btn-primary,
     .btn-outline,
@@ -436,8 +430,8 @@
     position: absolute; left: 50%; top: 56px; width: 94px; height: 132px; margin-left: -47px;
     border-radius: 7px; transform-origin: 50% 250%;
     transform:
-      translate(calc(var(--i) * 1.5px * (1 - var(--a))), calc(var(--i) * -1.5px * (1 - var(--a))))
-      rotate(calc(var(--i) * var(--step) * var(--a)));
+      translate(calc(var(--i) * 1.5px * (1 - var(--spread))), calc(var(--i) * -1.5px * (1 - var(--spread))))
+      rotate(calc(var(--i) * var(--card-angle) * var(--spread)));
   }
   .mg-card, .mg-card-back {
     background: var(--card); border: 1px solid var(--fde-dim);
@@ -452,12 +446,12 @@
   }
   .mg-card-pick {
     z-index: 2; background: none; border: 0; box-shadow: none;
-    transform: translateY(calc(var(--b) * -44px));
+    transform: translateY(calc(var(--lift) * -44px));
   }
   .mg-card-pick::before { display: none; }
   .mg-card-turn {
     position: absolute; inset: 0; transform-style: preserve-3d;
-    transform: perspective(700px) rotateY(calc(var(--c) * 180deg));
+    transform: perspective(700px) rotateY(calc(var(--turn) * 180deg));
   }
   .mg-card-back, .mg-card-face {
     position: absolute; inset: 0; border-radius: 7px;
@@ -505,7 +499,6 @@
 <body>
 
 <nav id="nav">
-  <!-- Same mark as favicon.svg. The favicon adds a dark rounded square so it shows on light tabs. -->
   <a href="#" class="nav-mark" aria-label="Farhad Baloch, home">
   <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 651.24 834.23" overflow="visible">
   <g transform="translate(325.62 417.11) rotate(8) translate(-267.50 -375.00)">
@@ -517,8 +510,8 @@
 </svg>
 </a>
   <a href="#hero" class="nav-logo">Farhad Baloch</a>
-  <!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-  <a href="#testimonials" class="is-placeholder">Testimonials</a>
+  <!--
+  <a href="#testimonials">Testimonials</a>
   -->
   <a href="#contact" class="nav-contact">Contact</a>
 </nav>
@@ -527,8 +520,8 @@
   <div class="hero-bg"></div>
   <div class="hero-noise"></div>
   <canvas class="mg-field" aria-hidden="true"></canvas>
-  <!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-  <div class="hero-photo-placeholder is-placeholder"><span>Your Photo Here</span></div>
+  <!--
+  <div class="hero-photo-placeholder"><span>Your Photo Here</span></div>
   -->
   <div class="hero-content">
     <div class="hero-eyebrow">Mentalist</div>
@@ -549,8 +542,8 @@
   </div>
 </section>
 
-<!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-<section class="logos is-placeholder">
+<!--
+<section class="logos">
   <div class="section-label">Trusted By</div>
   <div class="logo-grid">
     <div class="logo-placeholder">Client Logo</div>
@@ -579,8 +572,8 @@
         <h2 class="section-heading">How a show with me goes</h2>
         <p>Mind reading is the center of every show. A guest thinks of a name, a memory, or a free choice. I reveal what they have in mind, and everyone around them watches that moment happen live.</p>
         <p>The atmosphere is warm, full of mystery and laughter. The show travels light and needs no big stage props.</p>
-        <!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-        <div class="stats is-placeholder">
+        <!--
+        <div class="stats">
           <div><div class="stat-num">—</div><div class="stat-label">Years Performing</div></div>
           <div><div class="stat-num">—</div><div class="stat-label">Shows to Date</div></div>
           <div><div class="stat-num">—</div><div class="stat-label">Corporate Clients</div></div>
@@ -591,8 +584,8 @@
   </div>
 </section>
 
-<!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-<section class="testimonials is-placeholder" id="testimonials">
+<!--
+<section class="testimonials" id="testimonials">
   <div class="section-inner">
     <div class="section-label reveal">What They Say</div>
     <h2 class="section-heading reveal">Words from those who've<br>experienced the impossible.</h2>
@@ -644,8 +637,8 @@
     <h2 class="section-heading reveal">Two Ways to Book</h2>
     <div class="perf-grid">
       <div class="perf-card reveal">
-        <!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-        <div class="perf-images is-placeholder">
+        <!--
+        <div class="perf-images">
           <div class="perf-img wide">Stage Photo</div>
           <div class="perf-img">Photo</div>
           <div class="perf-img">Photo</div>
@@ -655,8 +648,8 @@
         <p>Built for seated groups facing the front of the room. I bring guests from across the audience into the show and build to a finale the whole room shares.</p>
       </div>
       <div class="perf-card reveal">
-        <!-- PLACEHOLDER: hidden until real content is ready. Remove class="is-placeholder" to show.
-        <div class="perf-images is-placeholder">
+        <!--
+        <div class="perf-images">
           <div class="perf-img wide">Close-Up Photo</div>
           <div class="perf-img">Photo</div>
           <div class="perf-img">Photo</div>
@@ -866,8 +859,6 @@
     });
   });
 
-  /* ---------- Scroll motion: scroll driver ----------
-     Sets --p (0 to 1) on every [data-mg] element as it crosses the screen. The Fan uses it. */
   (function () {
     if (window.__mgCore) return;
     window.__mgCore = true;
@@ -877,21 +868,20 @@
     var raf = 0;
     function clamp(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
     function goal(el, vh) {
-      var r = el.getBoundingClientRect();
-      if (el.dataset.mg === 'out') return still ? 0 : clamp(-r.top / (r.height || 1));
       if (still) return 1;
-      var a = parseFloat(el.dataset.mgStart || 0.92) * vh;   /* starts when the top of the element is here */
-      var b = parseFloat(el.dataset.mgEnd || 0.3) * vh;      /* and finishes when it reaches here */
-      return clamp((a - r.top) / (a - b));
+      var r = el.getBoundingClientRect();
+      var startY = parseFloat(el.dataset.mgStart || 0.92) * vh;
+      var endY = parseFloat(el.dataset.mgEnd || 0.3) * vh;
+      return clamp((startY - r.top) / (startY - endY));
     }
     function frame() {
       raf = 0;
       var vh = window.innerHeight, moving = false;
       els.forEach(function (el) {
-        var t = goal(el, vh);
-        var c = el._mgP === undefined ? t : el._mgP + (t - el._mgP) * 0.14;   /* ease toward the scroll position */
-        if (Math.abs(t - c) < 0.0006) c = t; else moving = true;
-        if (c !== el._mgP) { el._mgP = c; el.style.setProperty('--p', c.toFixed(4)); }
+        var target = goal(el, vh);
+        var next = el._mgP === undefined ? target : el._mgP + (target - el._mgP) * 0.14;
+        if (Math.abs(target - next) < 0.0006) next = target; else moving = true;
+        if (next !== el._mgP) { el._mgP = next; el.style.setProperty('--p', next.toFixed(4)); }
       });
       if (moving) raf = requestAnimationFrame(frame);
     }
@@ -902,7 +892,6 @@
     frame();
   })();
 
-  /* ---------- Scroll motion: Thought Field (hero) ---------- */
   (function () {
     var canvas = document.querySelector('.mg-field');
     if (!canvas || !canvas.getContext) return;
@@ -913,6 +902,7 @@
     var w = 0, h = 0, pts = [], raf = 0, visible = true;
     var p = 0, born = 0, last = 0, shown = -1;
     var mouse = { x: -9999, y: -9999 };
+    var REPEL_RADIUS = 140;
 
     function seed() {
       var n = smallScreen.matches
@@ -921,9 +911,9 @@
       pts = [];
       for (var i = 0; i < n; i++) {
         pts.push({
-          hx: Math.random() * w, hy: Math.random() * h,                      /* where it drifts */
+          driftX: Math.random() * w, driftY: Math.random() * h,
           vx: (Math.random() - 0.5) * 0.18, vy: (Math.random() - 0.5) * 0.18,
-          a: (i / n) * Math.PI * 2, f: 0.93 + Math.random() * 0.14,          /* its place on the halo */
+          haloAngle: (i / n) * Math.PI * 2, haloScale: 0.93 + Math.random() * 0.14,
           s: 0.6 + Math.random() * 1.1, ph: Math.random() * 6.28,
           red: i % 11 === 5, x: 0, y: 0
         });
@@ -935,9 +925,10 @@
       var dpr = Math.min(window.devicePixelRatio || 1, smallScreen.matches ? 1 : 2);
       canvas.width = Math.round(nw * dpr); canvas.height = Math.round(nh * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (pts.length && Math.abs(nw - w) < w * 0.15) {   /* small change (a phone's toolbar): keep the motes, just rescale */
+      var isMinorResize = pts.length && Math.abs(nw - w) < w * 0.15;
+      if (isMinorResize) {
         var sx = nw / w, sy = nh / h;
-        pts.forEach(function (q) { q.hx *= sx; q.hy *= sy; });
+        pts.forEach(function (q) { q.driftX *= sx; q.driftY *= sy; });
         w = nw; h = nh;
       } else {
         w = nw; h = nh; seed();
@@ -956,23 +947,23 @@
       p += (target - p) * 0.09;
       if (Math.abs(p - shown) > 0.0005) { shown = p; hero.style.setProperty('--p', p.toFixed(4)); }
 
-      var k = Math.min(1, p * 2.8); k = k * k * (3 - 2 * k);   /* 0 = drifting, 1 = gathered */
+      var gather = Math.min(1, p * 2.8); gather = gather * gather * (3 - 2 * gather);
       var cx = w / 2, cy = h * 0.46;
       var RX = Math.min(w * 0.44, 470), RY = Math.min(h * 0.3, 200);
-      var spin = t * 0.00005, reach = 118 - 62 * k, i, j, q;
+      var spin = t * 0.00005, reach = 118 - 62 * gather, i, j, q;
 
       ctx.clearRect(0, 0, w, h);
       for (i = 0; i < pts.length; i++) {
         q = pts[i];
-        q.hx += q.vx * dt; q.hy += q.vy * dt;
-        if (q.hx < -20) q.hx = w + 20; else if (q.hx > w + 20) q.hx = -20;
-        if (q.hy < -20) q.hy = h + 20; else if (q.hy > h + 20) q.hy = -20;
-        var tx = cx + Math.cos(q.a + spin) * RX * q.f;
-        var ty = cy + Math.sin(q.a + spin) * RY * q.f;
-        var x = q.hx + (tx - q.hx) * k, y = q.hy + (ty - q.hy) * k;
+        q.driftX += q.vx * dt; q.driftY += q.vy * dt;
+        if (q.driftX < -20) q.driftX = w + 20; else if (q.driftX > w + 20) q.driftX = -20;
+        if (q.driftY < -20) q.driftY = h + 20; else if (q.driftY > h + 20) q.driftY = -20;
+        var tx = cx + Math.cos(q.haloAngle + spin) * RX * q.haloScale;
+        var ty = cy + Math.sin(q.haloAngle + spin) * RY * q.haloScale;
+        var x = q.driftX + (tx - q.driftX) * gather, y = q.driftY + (ty - q.driftY) * gather;
         var dx = x - mouse.x, dy = y - mouse.y, d2 = dx * dx + dy * dy;
-        if (d2 < 19600) {                                       /* the cursor parts them */
-          var d = Math.sqrt(d2) || 1, push = (1 - d / 140) * 22;
+        if (d2 < REPEL_RADIUS * REPEL_RADIUS) {
+          var d = Math.sqrt(d2) || 1, push = (1 - d / REPEL_RADIUS) * 22;
           x += dx / d * push; y += dy / d * push;
         }
         q.x = x; q.y = y;
@@ -998,7 +989,7 @@
     function start() { if (!raf && w) { last = 0; raf = requestAnimationFrame(draw); } }
 
     hero.addEventListener('pointermove', function (e) {
-      if (e.pointerType !== 'mouse') return;   /* touch scrolling shouldn't scatter them */
+      if (e.pointerType !== 'mouse') return;
       var r = hero.getBoundingClientRect();
       mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
     });
