@@ -5,7 +5,7 @@
 #   ./verify.sh            Check the live site (https://farhadbaloch.com/).
 #   ./verify.sh --local    Serve this repo and check that copy.
 #   SITE_URL=http://127.0.0.1:8080/ ./verify.sh
-set -u
+set -euo pipefail
 cd "$(dirname "$0")"
 
 if [ "${1:-}" = "--local" ]; then
@@ -64,4 +64,3 @@ export EVIDENCE_DIR="${EVIDENCE_DIR:-$PWD/evidence}"
 mkdir -p "$EVIDENCE_DIR"
 echo "Running checks against ${SITE_URL:-https://farhadbaloch.com/}"
 node verify.mjs 2>&1 | tee "$EVIDENCE_DIR/run.log"
-exit "${PIPESTATUS[0]}"
