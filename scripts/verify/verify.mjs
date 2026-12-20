@@ -10,7 +10,7 @@
 import { chromium } from 'playwright';
 import fs from 'fs';
 
-const EXPECTED_CHECKS = 42;
+const EXPECTED_CHECKS = 43;
 const BASE = process.env.SITE_URL || 'https://farhadbaloch.com/';
 const EV = process.env.EVIDENCE_DIR || './evidence';
 const LIVE_HOSTS = new Set(['farhadbaloch.com', 'www.farhadbaloch.com']);
@@ -264,9 +264,57 @@ try {
     const branded = /Farhad Baloch/i.test(t + ' ' + await p4.title()) || await p4.locator('svg circle[fill="#9b3535"]').count() > 0;
     const home = await p4.$$eval('a[href]', as => as.some(a => {
       const h = a.getAttribute('href');
-      return h === '/' || h === './' || h === 'index.html' || /^https:\/\/farhadbaloch\.com\/?$/.test(h);
+      return h === '/' || /^https:\/\/farhadbaloch\.com\/?$/.test(h);
     }));
     rec('404.html loads, is branded, links home', r.status === 200 && branded && home, `status ${r.status}, branded=${branded}, homeLink=${home}`);
+    const refs = await p4.evaluate(() => {
+      const fromSrcset = (el) => (el.getAttribute('srcset') || '')
+        .split(',')
+        .map((part) => part.trim().split(/\s+/)[0])
+        .filter(Boolean)
+        .map((url) => ({ isIcon: false, url }));
+      return [
+        ...[...document.querySelectorAll('link[href]')].map((el) => ({
+          isIcon: /\bicon\b/i.test(el.rel),
+          url: el.getAttribute('href'),
+        })),
+        ...[...document.querySelectorAll('img[src], script[src], source[src]')].map((el) => ({
+          isIcon: false,
+          url: el.getAttribute('src'),
+        })),
+        ...[...document.querySelectorAll('img[srcset], source[srcset]')].flatMap(fromSrcset),
+        ...[...document.querySelectorAll('a[href]')].map((el) => ({
+          isIcon: false,
+          url: el.getAttribute('href'),
+        })),
+      ];
+    });
+    const iconRefs = refs.filter((ref) => ref.isIcon);
+    const bad404 = [];
+    const checked404 = new Set();
+    if (!iconRefs.length) bad404.push('missing icon links');
+    for (const ref of refs) {
+      const val = (ref.url || '').trim();
+      if (!val || /^https?:\/\//i.test(val) || /^(mailto|tel|data):/i.test(val) || val.startsWith('#') || val.startsWith('//')) continue;
+      if (!val.startsWith('/')) {
+        bad404.push(`${val} (use root-relative /${val.replace(/^(\.\.?\/)+/, '')})`);
+        continue;
+      }
+      const key = `${ref.isIcon ? 'icon:' : ''}${val}`;
+      if (checked404.has(key)) continue;
+      checked404.add(key);
+      const res = await request(new URL(val, BASE));
+      if (res.status !== 200) {
+        bad404.push(`${val} -> ${res.status}`);
+      } else if (ref.isIcon && !/^image\//i.test(res.contentType)) {
+        bad404.push(`${val} -> ${res.contentType || 'no content-type'}`);
+      }
+    }
+    rec(
+      '404.html uses root-relative paths for all local icons, assets, and links',
+      bad404.length === 0,
+      bad404.length ? bad404.join('; ') : `${iconRefs.length} icons, ${checked404.size} local paths checked`,
+    );
     await p4.screenshot({ path: `${EV}/404.png` });
     await p4.close();
   }
