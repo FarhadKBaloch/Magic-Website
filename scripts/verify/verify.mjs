@@ -10,8 +10,9 @@
 import { chromium } from 'playwright';
 import fs from 'fs';
 
-const EXPECTED_CHECKS = 51;
+const EXPECTED_CHECKS = 53;
 const BASE = process.env.SITE_URL || 'https://farhadbaloch.com/';
+const BASE_ORIGIN = new URL(BASE).origin;
 const EV = process.env.EVIDENCE_DIR || './evidence';
 const LIVE_HOSTS = new Set(['farhadbaloch.com', 'www.farhadbaloch.com']);
 
@@ -21,6 +22,88 @@ const rec = (name, pass, detail = '') => {
   results.push({ name, pass, detail });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
 };
+
+const runtimeErrors = [];
+let watchedPages = 0;
+
+function isThirdPartyUrl(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  try {
+    return new URL(url.replace(/:\d+(?::\d+)?$/, '')).origin !== BASE_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+function isThirdPartyError(err) {
+  const stackUrls = [...String(err && err.stack || '').matchAll(/https?:\/\/[^\s)'"`]+/g)].map((m) => m[0]);
+  return stackUrls.length > 0 && stackUrls.every((u) => isThirdPartyUrl(u));
+}
+
+function formatConsoleLocation(loc) {
+  if (!loc || !loc.url) return '';
+  let label = loc.url;
+  try {
+    const u = new URL(loc.url);
+    if (u.origin === BASE_ORIGIN) label = u.pathname + u.search;
+  } catch {}
+  if (loc.lineNumber > 0 || loc.columnNumber > 0) {
+    return `${label}:${loc.lineNumber + 1}:${loc.columnNumber + 1}`;
+  }
+  return label;
+}
+
+function watchRuntimeErrors(page, label) {
+  watchedPages += 1;
+  page.on('pageerror', (err) => {
+    if (isThirdPartyError(err)) return;
+    const message = err && err.message ? `${err.name || 'Error'}: ${err.message}` : String(err);
+    const firstFrame = String(err && err.stack || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.includes(BASE_ORIGIN));
+    const where = firstFrame ? firstFrame.replace(BASE_ORIGIN, '') : '';
+    runtimeErrors.push({ label, kind: 'pageerror', text: message, where });
+  });
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    const loc = msg.location();
+    if (isThirdPartyUrl(loc && loc.url)) return;
+    runtimeErrors.push({
+      label,
+      kind: 'console.error',
+      text: msg.text(),
+      where: formatConsoleLocation(loc),
+    });
+  });
+}
+
+function formatRuntimeErrors(errors) {
+  const grouped = new Map();
+  for (const e of errors) {
+    const key = `${e.kind}\0${e.text}\0${e.where}`;
+    if (!grouped.has(key)) grouped.set(key, { ...e, labels: new Set() });
+    grouped.get(key).labels.add(e.label);
+  }
+  const items = [...grouped.values()].map((g) => {
+    const labels = [...g.labels];
+    const pages = labels.length <= 3
+      ? labels.join(', ')
+      : `${labels.slice(0, 2).join(', ')}, +${labels.length - 2} more`;
+    const loc = g.where ? ` (${g.where})` : '';
+    return `${g.kind} [${pages}]: ${g.text}${loc}`;
+  });
+  const shown = items.slice(0, 5).join('; ');
+  const extra = items.length > 5 ? `; +${items.length - 5} more` : '';
+  return `${shown}${extra} (fix the uncaught JS error, console.error, or broken local resource in index.html or 404.html)`;
+}
+
+function parseSrcset(srcset) {
+  return (srcset || '')
+    .split(',')
+    .map((part) => part.trim().split(/\s+/)[0])
+    .filter(Boolean);
+}
 
 // Labels, headings, paragraphs, and links in the sections that were centered on desktop.
 // Hidden thanks and error copy stay centered, so they are not part of the section alignment.
@@ -154,6 +237,7 @@ async function request(url) {
   return {
     status: response.status,
     contentType: response.headers.get('content-type') || '',
+    size: bytes.byteLength,
     text: new TextDecoder().decode(bytes),
   };
 }
@@ -203,6 +287,7 @@ try {
       javaScriptEnabled: false,
     });
     const njs = await context.newPage();
+    watchRuntimeErrors(njs, 'desktop-nojs');
     await njs.goto(BASE, { waitUntil: 'load' });
     const report = await njs.evaluate(() => {
       const rows = [...document.querySelectorAll('.reveal')].map((el) => {
@@ -224,6 +309,7 @@ try {
 
   // Desktop
   const d = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  watchRuntimeErrors(d, 'desktop');
   await d.goto(BASE, { waitUntil: 'networkidle' });
   rec('Favicon link in <head>', await d.locator('link[rel="icon"][href*="favicon.svg"]').count() > 0);
   const mark = d.locator('nav .nav-mark svg');
@@ -377,6 +463,7 @@ try {
     const u = new URL('404.html', BASE).href;
     const r = await request(u);
     const p4 = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    watchRuntimeErrors(p4, '404.html');
     await p4.goto(u, { waitUntil: 'networkidle' });
     const t = await p4.evaluate(() => document.body.innerText);
     const branded = /Farhad Baloch/i.test(t + ' ' + await p4.title()) || await p4.locator('svg circle[fill="#9b3535"]').count() > 0;
@@ -468,6 +555,147 @@ try {
     }
   }
   rec('Internal links not broken', bad.length === 0, bad.join(', '));
+
+  {
+    const picIssues = [];
+    const picChecked = [];
+    const picLocators = d.locator('picture');
+    const picCount = await picLocators.count();
+    let totalSources = 0;
+    const fetchedSources = new Map();
+
+    if (picCount === 0) {
+      picIssues.push('no <picture> element found (keep <picture><source srcset="images/farhad-baloch.webp" type="image/webp"> in index.html)');
+    }
+
+    for (let i = 0; i < picCount; i += 1) {
+      const pic = picLocators.nth(i);
+      const info = await pic.evaluate((el) => {
+        if (el.closest('.is-placeholder')) return { skipped: true };
+        const sources = [...el.querySelectorAll('source')].map((s) => ({
+          srcset: s.getAttribute('srcset') || '',
+          type: (s.getAttribute('type') || '').trim().toLowerCase(),
+          mediaMatches: !s.getAttribute('media') || window.matchMedia(s.getAttribute('media')).matches,
+        }));
+        const img = el.querySelector('img');
+        return {
+          skipped: false,
+          sources,
+          hasImg: !!img,
+        };
+      });
+      if (info.skipped) continue;
+      if (!info.sources.length) {
+        picIssues.push(`<picture>[${i}] has no <source> element (add <source srcset="images/farhad-baloch.webp" type="image/webp"> in index.html)`);
+      }
+
+      const matchingSourceUrls = new Set();
+      for (const src of info.sources) {
+        totalSources += 1;
+        const candidates = parseSrcset(src.srcset);
+        if (!candidates.length) {
+          picIssues.push(`<picture>[${i}] <source> has empty srcset (set a valid image path in <source srcset> in index.html)`);
+          continue;
+        }
+        for (const raw of candidates) {
+          if (/^data:/i.test(raw)) continue;
+          let resolved;
+          try {
+            resolved = new URL(raw, BASE);
+          } catch {
+            picIssues.push(`<picture>[${i}] invalid <source srcset> URL "${raw}" (fix <source srcset> in index.html)`);
+            continue;
+          }
+          if (src.mediaMatches && (!src.type || ['image/webp', 'image/avif', 'image/png', 'image/jpeg'].includes(src.type))) {
+            matchingSourceUrls.add(resolved.href);
+          }
+          const isLocal = resolved.origin === BASE_ORIGIN || LIVE_HOSTS.has(resolved.hostname);
+          if (!isLocal) continue;
+          const fetchUrl = LIVE_HOSTS.has(resolved.hostname)
+            ? new URL(resolved.pathname + resolved.search, BASE)
+            : resolved;
+          let res = fetchedSources.get(fetchUrl.href);
+          if (!res) {
+            res = await request(fetchUrl);
+            fetchedSources.set(fetchUrl.href, res);
+          }
+          const mime = res.contentType.split(';')[0].trim().toLowerCase();
+          if (res.status !== 200) {
+            picIssues.push(`${raw} -> HTTP ${res.status} (fix <source srcset="${raw}"> in index.html or restore the asset file)`);
+          } else if (!/^image\//i.test(mime)) {
+            picIssues.push(`${raw} -> content-type "${res.contentType || 'missing'}" (expected image/*; fix <source srcset="${raw}"> or asset file)`);
+          } else if (src.type && mime !== src.type) {
+            picIssues.push(`${raw} -> content-type "${mime}" does not match <source type="${src.type}"> (align <source type> and asset format in index.html)`);
+          } else if (res.size === 0) {
+            picIssues.push(`${raw} -> empty 0-byte response (replace the empty image file)`);
+          } else {
+            picChecked.push(`${raw} (${res.status} ${mime})`);
+          }
+        }
+      }
+
+      if (!info.hasImg) {
+        picIssues.push(`<picture>[${i}] is missing fallback <img> (add <img> inside <picture> in index.html)`);
+        continue;
+      }
+
+      const imgLoc = pic.locator('img').first();
+      await imgLoc.scrollIntoViewIfNeeded();
+      await imgLoc.evaluate((img) => new Promise((resolve) => {
+        const done = () => resolve();
+        const settle = () => {
+          if (img.naturalWidth > 0 && typeof img.decode === 'function') {
+            img.decode().then(done, done);
+          } else {
+            done();
+          }
+        };
+        if (img.complete && img.currentSrc) {
+          settle();
+          return;
+        }
+        const timer = setTimeout(done, 5000);
+        const finish = () => {
+          clearTimeout(timer);
+          settle();
+        };
+        img.addEventListener('load', finish, { once: true });
+        img.addEventListener('error', finish, { once: true });
+      }));
+
+      const render = await imgLoc.evaluate((img) => {
+        const box = img.getBoundingClientRect();
+        return {
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+          currentSrc: img.currentSrc,
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        };
+      });
+
+      if (!render.complete || render.naturalWidth === 0 || render.naturalHeight === 0) {
+        picIssues.push(`<picture>[${i}] failed to render in browser (currentSrc=${render.currentSrc || 'none'}, natural=${render.naturalWidth}x${render.naturalHeight}; fix <source srcset> and fallback <img> in index.html)`);
+      } else if (render.width === 0 || render.height === 0) {
+        picIssues.push(`<picture>[${i}] rendered at 0x0 (${render.width}x${render.height}; check image sizing CSS in index.html)`);
+      } else if (matchingSourceUrls.size > 0 && !matchingSourceUrls.has(render.currentSrc)) {
+        picIssues.push(`<picture>[${i}] rendered "${render.currentSrc}" instead of matching <source> (${[...matchingSourceUrls].join(', ')}; check <source srcset> and type in index.html)`);
+      } else {
+        picChecked.push(`rendered ${render.naturalWidth}x${render.naturalHeight} via ${render.currentSrc.replace(BASE_ORIGIN, '')}`);
+      }
+    }
+
+    if (picCount > 0 && totalSources === 0 && picIssues.length === 0) {
+      picIssues.push('no <picture><source> assets found (keep <source srcset="images/farhad-baloch.webp" type="image/webp"> in index.html)');
+    }
+
+    rec(
+      'Picture <source srcset> local assets return 200 image/* and render',
+      picIssues.length === 0,
+      picIssues.length ? picIssues.join('; ') : picChecked.join('; '),
+    );
+  }
 
   {
     const rows = await alignmentReport(d, 'center');
@@ -600,6 +828,7 @@ try {
 
   // Mobile
   const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  watchRuntimeErrors(m, 'mobile');
   await m.goto(BASE, { waitUntil: 'networkidle' });
   const btn = m.locator('nav a.nav-contact');
   const mobileContactBtn = await checkNavContact(m);
@@ -731,6 +960,7 @@ try {
     };
     for (const vp of HERO_SCREENS) {
       const page = await browser.newPage({ viewport: vp });
+      watchRuntimeErrors(page, `hero-${vp.width}x${vp.height}`);
       await page.goto(BASE, { waitUntil: 'networkidle' });
       const rows = await heroStrength(page);
       rows.forEach((row) => problems.push(...note(`${vp.width}x${vp.height}`, row)));
@@ -740,6 +970,7 @@ try {
       viewport: { width: 375, height: 812 },
       reducedMotion: 'reduce',
     });
+    watchRuntimeErrors(quiet, 'hero-reduced-motion');
     await quiet.goto(BASE, { waitUntil: 'networkidle' });
     const quietRows = await heroStrength(quiet);
     const canvasHidden = await quiet.evaluate(() => getComputedStyle(document.querySelector('.mg-field')).display === 'none');
@@ -762,6 +993,7 @@ try {
     const summaries = [];
     for (const vp of HERO_SCREENS.filter((s) => s.width <= 900)) {
       const page = await browser.newPage({ viewport: vp });
+      watchRuntimeErrors(page, `stars-${vp.width}x${vp.height}`);
       await page.addInitScript(() => {
         const parseAlpha = (style) => {
           const match = String(style).match(/rgba?\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/);
@@ -876,6 +1108,14 @@ try {
       starIssues.length ? starIssues.join('; ') : summaries.join('; '),
     );
   }
+
+  rec(
+    'No uncaught pageerror or console.error during verification',
+    runtimeErrors.length === 0,
+    runtimeErrors.length
+      ? formatRuntimeErrors(runtimeErrors)
+      : `0 errors across ${watchedPages} page loads`,
+  );
 } catch (e) {
   rec('Script error', false, String(e));
 } finally {
